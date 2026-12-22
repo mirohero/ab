@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@supabase/supabase-js": "^2.121.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
+    "write-excel-file": "^4.1.23"
+  },
+  "private": true,
+  "scripts": {
+    "test": "node test.mjs && node ui-test.mjs",
+    "build": "mkdir -p ../build/web/admin && cp index.html style.css ../build/web/admin/ && esbuild app.js --bundle --minify --outfile=../build/web/admin/app.js"
+  }
+}

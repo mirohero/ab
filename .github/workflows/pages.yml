@@ -30,6 +30,15 @@ jobs:
           if [[ "$REPO_NAME" == *.github.io ]]; then BASE_PATH="/"; fi
           flutter build web --release --base-href "$BASE_PATH" --dart-define-from-file=config/app_config.json
           touch build/web/.nojekyll
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test and build study administration
+        working-directory: admin
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
