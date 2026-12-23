@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {build} from 'esbuild'
 import {readFileSync as read} from 'node:fs'
 const definition=JSON.parse(read('../supabase/definition.example.json'))
-let published,download
+let published,download,settings={revision:1,failures:0}
 const {window:w}=new JSDOM(read('index.html','utf8'),{runScripts:'outside-only',url:'https://example.org/'})
 w.structuredClone=structuredClone
 w.TextEncoder=TextEncoder
@@ -16,6 +16,7 @@ w.confirm=()=>true
 w.mock={auth:{
   signInWithPassword:()=>({}),mfa:{listFactors:()=>({data:{totp:[{id:'a'}]}}),challengeAndVerify:()=>({})}
 },rpc:(action,{action:a,payload})=>{
+  if(action==='ab_settings')return {data:settings=payload||settings}
   if(a==='publish')published=payload
   return {data:a==='list'?{role:'admin',versions:[{published:true,id:'abc',title:'=Test',created_at:'2026-01-01',definition}]}:{total:3,finished:2,counts:[]}}
 }}
@@ -48,4 +49,9 @@ first.oninput()
 await click('Veröffentlichen')
 assert.equal(published.definition.questions[0].title,'Frage geändert')
 assert.deepEqual(JSON.stringify(published.definition.rules),JSON.stringify(definition.rules))
+await click('Studieneinstellungen')
+await click('Code generieren')
+await click('Einstellungen speichern')
+assert.equal(settings.enabled,true)
+assert.match(settings.code,/^[A-Z0-9]{8}$/)
 w.close()

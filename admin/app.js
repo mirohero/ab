@@ -87,6 +87,7 @@ async function load(){
   nav.replaceChildren()
   button(nav,'Auswertung',dashboard)
   if(role==='admin')button(nav,'Fragebogen',edit)
+  if(role==='admin')button(nav,'Studieneinstellungen',settings)
   button(nav,'Abmelden',logout)
   await dashboard()
 }
@@ -152,3 +153,58 @@ function save(blob,ext){
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 run(login)
+
+async function settings(saved=false){
+  const cfg=check(await client.rpc('ab_settings',{}))
+  main.replaceChildren()
+  node(main,'h1','Studieneinstellungen')
+  if(saved)node(main,'p','Einstellungen gespeichert.')
+  const panel=node(main,'section')
+  node(panel,'h2','Teilnahme')
+  function toggle(title,checked){
+    const row=node(panel,'label','',{className:'row'})
+    const input=node(row,'input','',{type:'checkbox',checked})
+    input.style.width='auto'
+    node(row,'span',title)
+    return input
+  }
+  const paused=toggle('Studie pausieren',cfg.paused)
+  const enabled=toggle('Zugangscode verlangen',cfg.enabled)
+  const code=field(panel,'Neuer Zugangscode','text')
+  code.required=false
+  code.autocomplete='off'
+  code.maxLength=8
+  code.placeholder=cfg.configured?'Leer lassen, um den bisherigen Code zu behalten':'8 Buchstaben oder Ziffern'
+  button(panel,'Code generieren',()=>{
+    const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    code.value=Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>alphabet[n%32]).join('')
+    enabled.checked=true
+  })
+  node(panel,'p','Groß- und Kleinschreibung beachten. Sichere den neuen Code vor dem Speichern. Danach ist er nicht mehr abrufbar.')
+  node(panel,'p','Fehlversuche insgesamt · '+cfg.failures)
+  const dates=node(main,'section')
+  node(dates,'h2','Teilnahmezeitraum')
+  node(dates,'p','Ortszeit · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Leere Felder lassen den Zeitraum offen.')
+  function date(title,value){
+    const el=field(dates,title,'datetime-local')
+    el.required=false
+    if(value){
+      const d=new Date(value)
+      el.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+    }
+    return el
+  }
+  const start=date('Start',cfg.starts),end=date('Ende',cfg.ends)
+  node(dates,'p','Speichern setzt bestehende Freigaben zurück. Pause und Endzeit gelten auch für laufende Durchläufe.')
+  button(dates,'Einstellungen speichern',async()=>{
+    if(!start.validity.valid||!end.validity.valid||(start.value&&end.value&&start.value>=end.value))
+      throw Error('Bitte einen gültigen Zeitraum mit Ende nach dem Start angeben.')
+    if((code.value||enabled.checked&&!cfg.configured)&&!/^[A-Za-z0-9]{8}$/.test(code.value))
+      throw Error('Bitte acht Zeichen aus A–Z, a–z und 0–9 wählen.')
+    if(!confirm(enabled.checked?'Zugang mit Code speichern?':'Zugang ohne Code speichern?'))return
+    const iso=el=>el.value?new Date(el.value).toISOString():null
+    check(await client.rpc('ab_settings',{payload:{revision:cfg.revision,code:code.value,
+      enabled:enabled.checked,paused:paused.checked,starts:iso(start),ends:iso(end)}}))
+    await settings(true)
+  },true)
+}

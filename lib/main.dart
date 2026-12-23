@@ -40,6 +40,9 @@ class QuestionnairePage extends StatefulWidget {
 }
 
 class _QuestionnairePageState extends State<QuestionnairePage> {
+  final _code = TextEditingController();
+  bool _needsCode = false;
+  bool _closed = false;
   Study? _study;
   Decision? _decision;
   Map<String, String> _answers = {};
@@ -54,7 +57,7 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
   @override
   void initState() { super.initState(); _send(PendingRequest('visit')); }
   @override
-  void dispose() { _timer?.cancel(); super.dispose(); }
+  void dispose() { _code.dispose(); _timer?.cancel(); super.dispose(); }
 
   void _cooldown(int seconds) {
     _timer?.cancel();
@@ -70,6 +73,17 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
     if (_busy || _wait > 0) return;
     setState(() { _busy = true; _error = null; _pending = request; });
     try {
+      if (_needsCode) {
+        final code = _code.text.trim();
+        if (!RegExp(r'^[a-zA-Z0-9]{8}$').hasMatch(code)) {
+          setState(() => _error = 'Bitte acht Buchstaben oder Ziffern eingeben.');
+          return;
+        }
+        await widget.repository.call(request.id, 'unlock', optionId: code);
+        if (!mounted) return;
+        _code.clear();
+        setState(() => _needsCode = false);
+      }
       final data = await widget.repository.call(request.id, request.action,
         runId: request.runId, questionId: request.questionId, optionId: request.optionId);
       if (!mounted) return;
@@ -81,6 +95,7 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
         } else if (request.action == 'finish') {
           _decision = Decision.fromJson(Map<String, dynamic>.from(data['result'] as Map));
         }
+        _closed = false;
         _pending = null;
       });
       // No automatic retries or polling; requests are serialized.
@@ -88,7 +103,18 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
     } catch (error) {
       if (!mounted) return;
       if (error is StudyApiException) {
+        if (error.code == 'CODE_REQUIRED') {
+          setState(() { _needsCode = true; _closed = false; });
+          return;
+        }
+        if (error.code == 'STUDY_CLOSED') {
+          _code.clear();
+          setState(() { _closed = true; _needsCode = false; });
+        }
         setState(() => _error = switch (error.code) {
+          'CODE_INVALID' => 'Der Zugangscode stimmt nicht.',
+          'CODE_LIMIT' => 'Fünf Fehlversuche. Bitte warte bis zur Freigabe.',
+          'STUDY_CLOSED' => 'Die Studie ist derzeit geschlossen.',
           'RATE_LIMIT' => 'Zu viele Anfragen. Bitte warte vor dem erneuten Versuch.',
           'NO_PUBLISHED_STUDY' => 'Der Fragebogen ist noch nicht veröffentlicht.',
           'RUN_NOT_FOUND' => 'Dieser Durchlauf ist nicht mehr vorhanden. Bitte lade die Seite neu.',
@@ -106,7 +132,7 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
 
   @override
   Widget build(BuildContext context) {
-    final study = _study;
+    final study = _closed || _needsCode ? null : _study;
     final decision = _decision;
     return Scaffold(
       appBar: AppBar(title: Text(study?.title ?? 'Entscheidungsassistent')),
@@ -118,10 +144,23 @@ class _QuestionnairePageState extends State<QuestionnairePage> {
           const Text('Aufruf, bestätigte Auswahlen und Ergebnis werden mit Server-Zeitstempeln unter einer pseudonymen Nutzerkennung gespeichert.'),
           const SizedBox(height: 24),
           if (_busy) const LinearProgressIndicator(),
+          if (_needsCode) ...[
+            Text('Zugang zur Studie', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _code, enabled: !_busy && _wait == 0,
+              maxLength: 8, autocorrect: false, enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Zugangscode',
+                helperText: 'Acht Zeichen aus deiner Einladung', border: OutlineInputBorder()),
+              onSubmitted: (_) => _send(_pending!),
+            ),
+            FilledButton(onPressed: _busy || _wait > 0 ? null : () => _send(_pending!),
+              child: Text(_wait > 0 ? 'Erneut versuchen in $_wait s' : 'Zugang prüfen')),
+          ],
           if (_error != null) ...[
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             const SizedBox(height: 8),
-            FilledButton(onPressed: _busy || _wait > 0 || _pending == null ? null : () => _send(_pending!),
+            if (!_needsCode) FilledButton(onPressed: _busy || _wait > 0 || _pending == null ? null : () => _send(_pending!),
               child: Text(_wait > 0 ? 'Erneut versuchen in $_wait s' : 'Erneut versuchen')),
           ],
           if (study != null) Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(

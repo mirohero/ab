@@ -6,11 +6,14 @@ import 'package:fragebogen_app/repository.dart';
 class MemoryRepository implements StudyRepository {
   final List<String> requestIds = [];
   final List<String> actions = [];
+  bool protected = false;
   bool failOnce = false;
   @override
   Future<Map<String,dynamic>> call(String requestId, String action,
     {String? runId, String? questionId, String? optionId}) async {
     requestIds.add(requestId); actions.add(action);
+    if (action=='unlock') { protected=false; return {}; }
+    if (protected) throw StudyApiException('CODE_REQUIRED');
     if (failOnce) { failOnce=false; throw Exception('network'); }
     if (action=='visit') {
       return {'run_id':'run', 'version_id':'v', 'title':'Server-Titel', 'questions':[
@@ -26,6 +29,18 @@ class MemoryRepository implements StudyRepository {
 }
 
 void main() {
+  testWidgets('Zugang vor Anzeige der Fragen prüfen', (tester) async {
+    final repository=MemoryRepository()..protected=true;
+    await tester.pumpWidget(QuestionnaireApp(repository:repository));
+    await tester.pumpAndSettle();
+    expect(find.text('Server-Frage'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Code1234');
+    await tester.tap(find.text('Zugang prüfen'));
+    await tester.pumpAndSettle();
+    expect(repository.actions, ['visit','unlock','visit']);
+    expect(find.text('Server-Frage'), findsOneWidget);
+    await tester.pump(const Duration(seconds:1));
+  });
   testWidgets('Erster Aufruf, Auswahl und Ergebnis nutzen Server-API', (tester) async {
     final repository=MemoryRepository();
     await tester.pumpWidget(QuestionnaireApp(repository:repository));
